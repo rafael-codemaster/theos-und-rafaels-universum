@@ -5,17 +5,22 @@ import '@fontsource/cormorant-garamond/300-italic.css'
 import '@fontsource/cormorant-garamond/400-italic.css'
 import './style.css'
 import memories from '../stars.json'
+import trips from '../trips.json'
 import { buildUniverse } from './layout.js'
 import { createSky } from './sky.js'
+import { moonPhase, zodiacFor } from './celestial.js'
 
 const $ = (selector) => document.querySelector(selector)
 const els = {
   universe: $('.universe'),
   canvas: $('.sky'),
   title: $('.title'),
-  hint: $('.hint'),
+  heading: $('.title h1'),
+  subtitle: $('.subtitle'),
+  switch: $('.world-switch'),
   labels: $('.labels'),
   closing: $('.closing'),
+  moonCaption: $('.moon-caption'),
   home: $('.home'),
   memory: $('.memory'),
   scroll: $('.memory-scroll'),
@@ -23,33 +28,81 @@ const els = {
   back: $('.memory-return'),
   date: $('.memory-date'),
   memoryTitle: $('.memory-title'),
-  photo: $('.memory-photo'),
-  img: $('.memory-photo img'),
+  photos: $('.memory-photos'),
   text: $('.memory-text'),
+  lightbox: $('.lightbox'),
+  lightboxImg: $('.lightbox-img'),
+  lightboxCount: $('.lightbox-count'),
   probe: $('.safe-probe'),
 }
 
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 const coarsePointer = window.matchMedia('(pointer: coarse)').matches
-const SEEN_KEY = 'our-little-universe:stars-seen'
-
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v))
 const lerp = (a, b, t) => a + (b - a) * t
 const easeOut = (t) => 1 - Math.pow(1 - t, 3)
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const overlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
 
-/* ---------- Memories from stars.json ---------- */
+/* ---------- Memories from stars.json and trips.json ---------- */
 
-function readMemories(list) {
+function readMemories(list, file, { dateLabels = false } = {}) {
   if (!Array.isArray(list)) {
-    console.warn('stars.json should contain a list of memories: [ { ... }, { ... } ]')
+    console.warn(`${file} should contain a list: [ { ... }, { ... } ]`)
     return []
   }
   const text = (v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
   return list
     .filter((m) => m && typeof m === 'object' && text(m.title))
-    .map((m) => ({ title: text(m.title), text: text(m.text), image: text(m.image), date: text(m.date) }))
+    .map((m) => {
+      const date = text(m.date)
+      return {
+        title: text(m.title),
+        label: dateLabels && date ? date : text(m.title),
+        text: text(m.text),
+        photos: [m.image, ...(Array.isArray(m.photos) ? m.photos : [])].map(text).filter(Boolean),
+        date,
+      }
+    })
+}
+
+/** Two skies: our memories, and the trips we took together. */
+const WORLDS = {
+  main: {
+    name: 'main',
+    entries: readMemories(memories, 'stars.json'),
+    title: 'Theos und Rafaels Universum',
+    subtitle: 'Jeder Stern trägt ein Stück von uns.',
+    closing: 'Unser Universum wächst noch immer, und ich hoffe, es hört nie damit auf.',
+    switchTo: 'trips',
+    switchLabel: 'Unsere Erlebnisse',
+    back: 'Zurück zu unserem Universum',
+    group: 'Unsere Erinnerungen',
+    hash: '',
+    starHash: 'star',
+    seenKey: 'our-little-universe:stars-seen',
+    offset: { x: 0, y: 0 },
+    zodiac: true,
+  },
+  trips: {
+    name: 'trips',
+    entries: readMemories(trips, 'trips.json', { dateLabels: true }),
+    dateLabels: true,
+    timeline: true,
+    title: 'Theos und Rafaels Universum',
+    subtitle: 'Unsere Erlebnisse',
+    closing: '',
+    switchTo: 'main',
+    switchLabel: 'Unser Universum',
+    back: 'Zurück zu unseren Erlebnissen',
+    group: 'Unsere Reisen',
+    hash: '#erlebnisse',
+    starHash: 'reise',
+    seenKey: 'our-little-universe:trips-seen',
+    empty: 'Die Fotos folgen bald.',
+    // A different corner of the sky, so the nebulae look different here.
+    offset: { x: -3000, y: 2000 },
+  },
 }
 
 function photoUrl(image) {
@@ -60,8 +113,11 @@ function photoUrl(image) {
 
 /* ---------- State ---------- */
 
-const entries = readMemories(memories)
 const sky = createSky(els.canvas)
+const startHash = parseHash()
+let world = WORLDS[startHash.world]
+let worldPushed = false
+let switching = false
 
 const view = {
   W: 0,
@@ -76,6 +132,8 @@ const view = {
   waiting: [],
   dust: [],
   bounds: { minX: 0, maxX: 0, minY: 0, maxY: 0 },
+  zodiac: [],
+  moon: null,
   dim: 0,
   focus: 0,
   focusIndex: -1,
@@ -105,23 +163,37 @@ let savedCam = null
 let focusTarget = 0
 let dimTarget = 0
 let returnFocus = null
-let pendingHashStar = parseStarHash()
+let pendingHashStar = startHash.star
 let introStart = performance.now() / 1000
 let lastFrame = introStart
 let lastStarAt = 0
 
 motionQuery.addEventListener('change', (e) => (view.reduce = e.matches))
-els.hint.textContent = coarsePointer ? 'Berühre einen Stern' : 'Klicke auf einen Stern'
-
 /* ---------- Building the universe ---------- */
 
 function build() {
   const previous = view.stars
-  Object.assign(view, buildUniverse(entries, portrait))
+  Object.assign(view, buildUniverse(world.entries, portrait, { timeline: !!world.timeline }))
+  const { x: ox, y: oy } = world.offset
+  for (const p of [...view.stars, ...view.waiting, ...view.dust]) {
+    p.x += ox
+    p.y += oy
+  }
+  const b = view.bounds
+  view.bounds = { minX: b.minX + ox, maxX: b.maxX + ox, minY: b.minY + oy, maxY: b.maxY + oy }
+  view.zodiac = world.zodiac && view.stars.length ? zodiacFor(view.bounds, portrait) : []
   view.stars.forEach((s, i) => {
     const old = previous[i]
     if (old) Object.assign(s, { el: old.el, at: old.at, newborn: old.newborn, w: old.w, h: old.h })
   })
+}
+
+/** A date range may only wrap at its dash: "30. Oktober –" / "3. November 2026". */
+function keepDatesTogether(label) {
+  return label
+    .split(/\s*[–-]\s*/)
+    .map((part) => part.replace(/\s+/g, '\u00a0'))
+    .join(' – ')
 }
 
 function createLabels() {
@@ -131,7 +203,8 @@ function createLabels() {
     button.type = 'button'
     button.className = 'star-label'
     const span = document.createElement('span')
-    span.textContent = s.title
+    span.textContent = world.dateLabels ? keepDatesTogether(s.label) : s.label
+    button.classList.toggle('is-date', !!world.dateLabels)
     button.append(span)
     button.addEventListener('click', () => openMemory(s.index))
     button.addEventListener('focus', () => bringIntoView(s))
@@ -147,9 +220,9 @@ function scheduleIntro() {
   const n = view.stars.length
   let seen = null
   try {
-    const stored = window.localStorage.getItem(SEEN_KEY)
+    const stored = window.localStorage.getItem(world.seenKey)
     if (stored !== null) seen = Number(stored)
-    window.localStorage.setItem(SEEN_KEY, String(n))
+    window.localStorage.setItem(world.seenKey, String(n))
   } catch {
     /* Private browsing: every star simply appears normally. */
   }
@@ -207,6 +280,54 @@ function computeHome() {
   view.minZ = Math.max(0.16, Math.min(z * 0.6, fit * 0.85))
   view.maxZ = Math.max(3, z * 3.2)
   titleAnchor = { x: home.x, y: home.y + (safe.top + 18 + titleSize.h - H / 2) / z }
+  placeMoon(top, bottom)
+}
+
+const moonSky = moonPhase()
+
+/** The real moon sits in whichever corner of the sky is emptiest. */
+function placeMoon(top, bottom) {
+  const { W, H, home } = view
+  const z = home.z
+  const left = safe.left + 42
+  const right = W - safe.right - 42
+  const titleBottom = safe.top + 18 + titleSize.h
+  const title = [(W - titleSize.w) / 2 - 30, 0, (W + titleSize.w) / 2 + 30, titleBottom + 10]
+  const candidates = [
+    [right, safe.top + 52],
+    [left, safe.top + 52],
+    [right, top + 20],
+    [left, top + 20],
+    [right, H - bottom - 20],
+    [left, H - bottom - 20],
+  ].filter(([x, y]) => !(x > title[0] && x < title[2] && y > title[1] && y < title[3]))
+  const points = view.stars.map((s) => [(s.x - home.x) * z + W / 2, (s.y - home.y) * z + H / 2])
+  let best = candidates[0]
+  let bestScore = -Infinity
+  for (const c of candidates) {
+    const score = Math.min(...points.map(([x, y]) => Math.hypot(x - c[0], y - c[1])), 400)
+    if (score > bestScore + 20) {
+      best = c
+      bestScore = score
+    }
+  }
+  view.moon = { x: home.x + (best[0] - W / 2) / z, y: home.y + (best[1] - H / 2) / z, sky: moonSky }
+}
+
+function moonOnScreen() {
+  if (!view.moon) return null
+  const r = 15 * clamp(Math.sqrt(view.cam.z / view.homeZ), 0.75, 1.6)
+  return { x: toScreenX(view.moon.x), y: toScreenY(view.moon.y), r }
+}
+
+let moonCaptionUntil = 0
+
+function showMoonCaption() {
+  els.moonCaption.replaceChildren(
+    Object.assign(document.createElement('span'), { textContent: moonSky.name }),
+    Object.assign(document.createElement('span'), { textContent: 'Derselbe Mond über uns beiden.' }),
+  )
+  moonCaptionUntil = performance.now() + 4500
 }
 
 function resize() {
@@ -333,6 +454,11 @@ function placeLabels() {
     [tx - titleSize.w / 2, ty - titleSize.h, tx + titleSize.w / 2, ty],
     [cx - closingSize.w / 2, cy + 62, cx + closingSize.w / 2, cy + 62 + closingSize.h],
   ]
+  if (view.moon) {
+    const [mx, my] = rel(view.moon.x, view.moon.y)
+    const mr = 15 * clamp(Math.sqrt(z / view.homeZ), 0.75, 1.6) + 8
+    obstacles.push([mx - mr, my - mr, mx + mr, my + mr])
+  }
   const points = stars.map((s) => rel(s.x, s.y))
   const dots = points.map(([x, y]) => [x - 9, y - 9, x + 9, y + 9])
 
@@ -433,7 +559,8 @@ function memoryCamera(s) {
 function fillMemory(s) {
   els.date.textContent = s.date
   els.memoryTitle.textContent = s.title
-  const paragraphs = s.text.split(/\n\s*\n/).filter((p) => p.trim())
+  const text = s.text || (s.photos.length ? '' : world.empty ?? '')
+  const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim())
   els.text.replaceChildren(
     ...paragraphs.map((p) => {
       const el = document.createElement('p')
@@ -441,35 +568,98 @@ function fillMemory(s) {
       return el
     }),
   )
-  const lines = s.text.split('\n')
+  const lines = text.split('\n')
   const verse = lines.length > 1 && lines.every((line) => line.length <= 64)
-  els.text.classList.toggle('is-short', verse || (s.text.length < 160 && !s.text.includes('\n')))
+  els.text.classList.toggle('is-short', verse || (text.length < 160 && !text.includes('\n')))
 
-  els.photo.classList.remove('is-loaded')
-  if (s.image) {
-    els.photo.hidden = false
-    els.img.alt = s.title
-    els.img.src = photoUrl(s.image)
-    if (els.img.complete && els.img.naturalWidth) els.photo.classList.add('is-loaded')
-  } else {
-    els.photo.hidden = true
-    els.img.removeAttribute('src')
-  }
+  const gallery = s.photos.length > 2
+  const urls = s.photos.map(photoUrl)
+  els.photos.hidden = !s.photos.length
+  els.photos.classList.toggle('is-gallery', gallery)
+  els.photos.replaceChildren(
+    ...urls.map((url, i) => {
+      const figure = document.createElement('figure')
+      figure.className = 'memory-photo'
+      const img = document.createElement('img')
+      img.alt = s.photos.length > 1 ? `${s.title} (${i + 1})` : s.title
+      img.decoding = 'async'
+      if (i > (gallery ? 5 : 1)) img.loading = 'lazy'
+      img.addEventListener('load', () => figure.classList.add('is-loaded'))
+      img.addEventListener('error', () => {
+        console.warn(`Photo not found: ${img.src} — is it inside public/photos/?`)
+        figure.remove()
+      })
+      img.src = url
+      if (gallery) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'memory-photo-open'
+        button.setAttribute('aria-label', `Foto ${i + 1} von ${urls.length} groß anzeigen`)
+        button.addEventListener('click', () => openLightbox(urls, i))
+        button.append(img)
+        figure.append(button)
+      } else {
+        figure.append(img)
+      }
+      return figure
+    }),
+  )
 }
 
-els.img.addEventListener('load', () => els.photo.classList.add('is-loaded'))
-els.img.addEventListener('error', () => {
-  if (els.img.getAttribute('src')) {
-    console.warn(`Photo not found: ${els.img.getAttribute('src')} — is it inside public/photos/?`)
-    els.photo.hidden = true
-  }
+/* ---------- One photo, full screen ---------- */
+
+const lightbox = { urls: [], index: 0, opener: null }
+
+function showLightboxPhoto(index) {
+  const n = lightbox.urls.length
+  lightbox.index = (index + n) % n
+  els.lightboxImg.src = lightbox.urls[lightbox.index]
+  els.lightboxCount.textContent = `${lightbox.index + 1} / ${n}`
+  for (const k of [-1, 1]) new Image().src = lightbox.urls[(lightbox.index + k + n) % n]
+}
+
+function openLightbox(urls, index) {
+  lightbox.urls = urls
+  lightbox.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  showLightboxPhoto(index)
+  els.lightbox.hidden = false
+  els.memory.inert = true
+  requestAnimationFrame(() => els.lightbox.classList.add('is-open'))
+  els.lightbox.focus({ preventScroll: true })
+}
+
+function closeLightbox() {
+  if (els.lightbox.hidden) return
+  els.lightbox.classList.remove('is-open')
+  els.lightbox.hidden = true
+  els.memory.inert = false
+  lightbox.opener?.focus({ preventScroll: true })
+}
+
+els.lightbox.querySelector('.lightbox-close').addEventListener('click', closeLightbox)
+els.lightbox.querySelector('.lightbox-prev').addEventListener('click', () => showLightboxPhoto(lightbox.index - 1))
+els.lightbox.querySelector('.lightbox-next').addEventListener('click', () => showLightboxPhoto(lightbox.index + 1))
+
+let swipe = null
+els.lightbox.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('button')) return
+  swipe = { x: e.clientX, y: e.clientY }
 })
+els.lightbox.addEventListener('pointerup', (e) => {
+  if (!swipe) return
+  const dx = e.clientX - swipe.x
+  const dy = e.clientY - swipe.y
+  swipe = null
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) showLightboxPhoto(lightbox.index + (dx < 0 ? 1 : -1))
+  else if (Math.abs(dy) > 80) closeLightbox()
+  else if (Math.hypot(dx, dy) < 10 && e.target !== els.lightboxImg) closeLightbox()
+})
+els.lightbox.addEventListener('pointercancel', () => (swipe = null))
 
 function openMemory(index, { fromHash = false } = {}) {
   const s = view.stars[index]
   if (!s || openIndex !== -1) return
   interacted = true
-  els.hint.classList.remove('is-visible')
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   savedCam = flight && !closingMemory ? { ...flight.to } : { ...view.cam }
   velocity = { x: 0, y: 0 }
@@ -480,7 +670,7 @@ function openMemory(index, { fromHash = false } = {}) {
   focusTarget = 1
   dimTarget = 1
   fillMemory(s)
-  if (!fromHash) history.pushState({ star: index }, '', `#star-${index + 1}`)
+  if (!fromHash) history.pushState({ star: index }, '', `#${world.starHash}-${index + 1}`)
 
   const target = memoryCamera(s)
   const now = performance.now() / 1000
@@ -507,6 +697,7 @@ function showMemory() {
 
 function closeMemory() {
   if (openIndex === -1 || closingMemory) return
+  closeLightbox()
   closingMemory = true
   memoryShown = false
   view.glare = 1
@@ -516,8 +707,8 @@ function closeMemory() {
   els.universe.inert = false
   focusTarget = 0
   dimTarget = 0
-  if (/^#star-\d+$/.test(window.location.hash)) {
-    history.replaceState(null, '', window.location.pathname + window.location.search)
+  if (/^#(star|reise)-\d+$/.test(window.location.hash)) {
+    history.replaceState(null, '', window.location.pathname + window.location.search + world.hash)
   }
 
   const finish = () => {
@@ -525,6 +716,8 @@ function closeMemory() {
     closingMemory = false
     if (returnFocus?.classList.contains('star-label')) returnFocus.focus({ preventScroll: true })
     returnFocus = null
+    const wanted = parseHash().world
+    if (wanted !== world.name) switchWorld(wanted)
   }
   const back = savedCam ?? view.home
   if (view.reduce) {
@@ -543,13 +736,89 @@ function requestClose() {
 }
 
 window.addEventListener('popstate', () => {
-  if (openIndex !== -1) closeMemory()
+  if (openIndex !== -1) {
+    closeMemory()
+    return
+  }
+  const target = parseHash().world
+  if (target !== world.name) {
+    worldPushed = false
+    switchWorld(target)
+  }
 })
 
-function parseStarHash() {
-  const match = /^#star-(\d+)$/.exec(window.location.hash)
-  return match ? Number(match[1]) - 1 : -1
+/** `#star-3` is a memory, `#erlebnisse` the trips, `#reise-2` a trip. */
+function parseHash() {
+  const hash = window.location.hash
+  const match = /^#(star|reise)-(\d+)$/.exec(hash)
+  const trips = hash === '#erlebnisse' || match?.[1] === 'reise'
+  return { world: trips ? 'trips' : 'main', star: match ? Number(match[2]) - 1 : -1 }
 }
+
+/* ---------- Travelling between the two skies ---------- */
+
+function applyWorldText() {
+  document.title = world.title
+  els.universe.setAttribute('aria-label', world.title)
+  els.heading.textContent = world.title
+  els.subtitle.textContent = world.subtitle
+  els.closing.textContent = world.closing
+  els.closing.hidden = !world.closing
+  els.switch.textContent = world.switchLabel
+  els.labels.setAttribute('aria-label', world.group)
+  els.close.setAttribute('aria-label', world.back)
+  els.back.textContent = world.back
+}
+
+function enterWorld(name) {
+  world = WORLDS[name]
+  view.stars = []
+  applyWorldText()
+  build()
+  createLabels()
+  scheduleIntro()
+  measure()
+  computeHome()
+  interacted = false
+  velocity = { x: 0, y: 0 }
+  const home = view.home
+  introStart = performance.now() / 1000
+  if (view.reduce) {
+    flight = null
+    view.cam = { ...home }
+  } else {
+    view.cam = { x: home.x, y: home.y, z: home.z * 3 }
+    fly(home, 1.7)
+  }
+  placeLabels()
+  switching = false
+  const wanted = parseHash().world
+  if (wanted !== world.name) switchWorld(wanted)
+}
+
+function switchWorld(name) {
+  // A memory that is still closing switches once it has finished.
+  if (switching || openIndex !== -1 || name === world.name) return
+  switching = true
+  stopMotion()
+  flight = null
+  if (view.reduce) enterWorld(name)
+  else fly({ ...view.cam, z: view.cam.z * 0.3 }, 0.9, () => enterWorld(name))
+}
+
+els.switch.addEventListener('click', () => {
+  if (switching) return
+  if (world.name === 'main') {
+    history.pushState({ world: 'trips' }, '', WORLDS.trips.hash)
+    worldPushed = true
+    switchWorld('trips')
+  } else if (worldPushed) {
+    history.back()
+  } else {
+    history.replaceState(null, '', window.location.pathname + window.location.search)
+    switchWorld('main')
+  }
+})
 
 els.scroll.addEventListener('scroll', () => {
   view.glare = 1 - clamp(els.scroll.scrollTop / 240, 0, 0.8)
@@ -559,6 +828,12 @@ els.close.addEventListener('click', requestClose)
 els.back.addEventListener('click', requestClose)
 els.home.addEventListener('click', goHome)
 window.addEventListener('keydown', (e) => {
+  if (!els.lightbox.hidden) {
+    if (e.key === 'Escape') closeLightbox()
+    else if (e.key === 'ArrowLeft') showLightboxPhoto(lightbox.index - 1)
+    else if (e.key === 'ArrowRight') showLightboxPhoto(lightbox.index + 1)
+    return
+  }
   if (e.key === 'Escape' && openIndex !== -1) requestClose()
 })
 
@@ -569,6 +844,11 @@ let gesture = null
 let lastTap = { t: 0, x: 0, y: 0 }
 
 function onTap(x, y) {
+  const moon = moonOnScreen()
+  if (moon && Math.hypot(x - moon.x, y - moon.y) < moon.r + (coarsePointer ? 18 : 8)) {
+    showMoonCaption()
+    return
+  }
   const hit = hitTest(x, y)
   if (hit !== -1) {
     openMemory(hit)
@@ -584,7 +864,7 @@ function onTap(x, y) {
 }
 
 els.universe.addEventListener('pointerdown', (e) => {
-  if (openIndex !== -1 || e.target.closest('.home')) return
+  if (openIndex !== -1 || switching || e.target.closest('.home, .world-switch')) return
   if (e.pointerType === 'mouse' && e.button !== 0) return
   try {
     els.universe.setPointerCapture(e.pointerId)
@@ -607,7 +887,9 @@ els.universe.addEventListener('pointermove', (e) => {
   if (!prev) {
     if (e.pointerType === 'mouse') {
       view.hover = hitTest(e.clientX, e.clientY)
-      els.universe.style.cursor = view.hover === -1 ? 'grab' : 'pointer'
+      const moon = moonOnScreen()
+      const onMoon = moon && Math.hypot(e.clientX - moon.x, e.clientY - moon.y) < moon.r + 8
+      els.universe.style.cursor = view.hover === -1 && !onMoon ? 'grab' : 'pointer'
     }
     return
   }
@@ -700,7 +982,7 @@ function updateIntro(elapsed) {
 
 function updateDom(elapsed) {
   const { W } = view
-  const calm = openIndex === -1 && view.dim < 0.03
+  const calm = openIndex === -1 && view.dim < 0.03 && !switching
 
   els.title.classList.toggle('is-visible', calm && elapsed > 0.3)
   els.title.style.transform = `translate3d(${(toScreenX(titleAnchor.x) - W / 2).toFixed(1)}px, ${(
@@ -713,9 +995,14 @@ function updateDom(elapsed) {
     1,
   )}px, ${(toScreenY(b.maxY) + 62).toFixed(1)}px, 0)`
 
-  if (!interacted && elapsed > lastStarAt + 1.4) els.hint.classList.add('is-visible')
-  if (interacted && els.hint.classList.contains('is-visible') && openIndex === -1) {
-    els.hint.classList.remove('is-visible')
+  const moon = moonOnScreen()
+  const sinceCaption = performance.now() - moonCaptionUntil
+  const captionOn = calm && !!moon && sinceCaption < 0
+  els.moonCaption.classList.toggle('is-visible', captionOn)
+  if (moon && sinceCaption < 1200) {
+    const w = els.moonCaption.offsetWidth
+    const x = clamp(moon.x - w / 2, safe.left + 8, W - safe.right - 8 - w)
+    els.moonCaption.style.transform = `translate3d(${x.toFixed(1)}px, ${(moon.y + moon.r + 12).toFixed(1)}px, 0)`
   }
 
   for (const s of view.stars) {
@@ -786,6 +1073,7 @@ function frame(ms) {
 
 /* ---------- Begin ---------- */
 
+applyWorldText()
 build()
 createLabels()
 scheduleIntro()

@@ -27,11 +27,23 @@ function positionOf(index, portrait) {
   }
 }
 
-export function buildUniverse(memories, portrait) {
+/**
+ * A timeline from left to right: the first entry on the left, each next one
+ * further right. Wide screens zigzag gently; narrow ones step down diagonally
+ * so every label gets a row of its own.
+ */
+function timelinePositionOf(index, portrait) {
+  const jitter = { x: (random(index) - 0.5) * 0.16 * SPACING, y: (random(index + 50) - 0.5) * 0.16 * SPACING }
+  if (portrait) return { x: index * 100 + jitter.x, y: index * 125 + jitter.y }
+  return { x: index * 190 + jitter.x, y: (index % 2 ? -28 : 28) + jitter.y }
+}
+
+export function buildUniverse(memories, portrait, { timeline = false } = {}) {
+  const place = timeline ? timelinePositionOf : positionOf
   const stars = memories.map((memory, index) => ({
     ...memory,
     index,
-    ...positionOf(index, portrait),
+    ...place(index, portrait),
     phase: random(index + 7) * Math.PI * 2,
   }))
 
@@ -48,7 +60,7 @@ export function buildUniverse(memories, portrait) {
   }
 
   const waiting = Array.from({ length: WAITING }, (_, k) => {
-    const p = positionOf(stars.length + k, portrait)
+    const p = place(stars.length + k, portrait)
     return { ...p, phase: random(stars.length + k + 3) * Math.PI * 2 }
   })
 
@@ -61,11 +73,13 @@ export function buildUniverse(memories, portrait) {
   // Tiny faint stars: the memories we have yet to make.
   const dust = []
   const reach = 650 + SPACING * Math.sqrt(stars.length + WAITING) * 1.4
+  const cx = stars.length ? (bounds.minX + bounds.maxX) / 2 : 0
+  const cy = stars.length ? (bounds.minY + bounds.maxY) / 2 : 0
   for (let i = 0; dust.length < 260 && i < 900; i++) {
     const a = random(i * 3 + 1000) * Math.PI * 2
     const r = Math.sqrt(random(i * 3 + 1001)) * reach
-    const x = Math.cos(a) * r * (portrait ? 0.75 : 1.2)
-    const y = Math.sin(a) * r * (portrait ? 1.25 : 0.85)
+    const x = cx + Math.cos(a) * r * (portrait ? 0.75 : 1.2)
+    const y = cy + Math.sin(a) * r * (portrait ? 1.25 : 0.85)
     const tooClose = stars.some((s) => Math.hypot(s.x - x, s.y - y) < 34)
     if (tooClose) continue
     dust.push({

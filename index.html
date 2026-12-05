@@ -21,10 +21,12 @@
       <header class="title">
         <h1>Theos und Rafaels Universum</h1>
         <p class="subtitle">Jeder Stern trägt ein Stück von uns.</p>
-        <p class="hint" aria-hidden="true">Berühre einen Stern</p>
+        <button class="world-switch" type="button">Unsere Erlebnisse</button>
       </header>
 
       <div class="labels" role="group" aria-label="Unsere Erinnerungen"></div>
+
+      <p class="moon-caption" aria-live="polite"></p>
 
       <p class="closing">Unser Universum wächst noch immer, und ich hoffe, es hört nie damit auf.</p>
 
@@ -42,9 +44,7 @@
           <p class="memory-date reveal" style="--d: 0ms"></p>
           <h2 id="memory-title" class="memory-title reveal" style="--d: 120ms"></h2>
           <div class="memory-rule reveal" style="--d: 260ms" aria-hidden="true"></div>
-          <figure class="memory-photo reveal" style="--d: 400ms">
-            <img alt="" decoding="async" />
-          </figure>
+          <div class="memory-photos reveal" style="--d: 400ms"></div>
           <div class="memory-text reveal" style="--d: 520ms"></div>
           <button class="memory-return reveal" type="button" style="--d: 700ms">
             Zurück zu unserem Universum
@@ -52,6 +52,20 @@
         </article>
       </div>
     </section>
+
+    <div class="lightbox" role="dialog" aria-modal="true" aria-label="Foto" tabindex="-1" hidden>
+      <img class="lightbox-img" alt="" />
+      <button class="lightbox-close" type="button" aria-label="Foto schließen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <button class="lightbox-prev" type="button" aria-label="Vorheriges Foto">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <button class="lightbox-next" type="button" aria-label="Nächstes Foto">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </button>
+      <p class="lightbox-count" aria-live="polite"></p>
+    </div>
 
     <div class="safe-probe" aria-hidden="true"></div>
 

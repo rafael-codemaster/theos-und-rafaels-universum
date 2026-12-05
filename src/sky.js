@@ -1,4 +1,5 @@
 import { random } from './layout.js'
+import { drawMoon } from './celestial.js'
 
 const TAU = Math.PI * 2
 const STAR_COLORS = ['255,255,255', '214,224,255', '255,238,214', '206,196,255']
@@ -97,6 +98,12 @@ export function createSky(canvas) {
     ]),
   )
   const flare = flareSprite(128)
+  const moonHalo = sprite(128, [
+    [0, 'rgba(240,238,255,0.9)'],
+    [0.2, 'rgba(206,210,255,0.35)'],
+    [0.5, 'rgba(170,176,240,0.08)'],
+    [1, 'rgba(170,176,240,0)'],
+  ])
   const blobs = makeNebula()
 
   let W = 0
@@ -322,6 +329,55 @@ export function createSky(canvas) {
       ctx.drawImage(glow, x - r, y - r, r * 2, r * 2)
     }
     ctx.globalCompositeOperation = 'source-over'
+
+    // Our star signs: Theo's Virgo and Rafael's Scorpio.
+    if (v.zodiac.length) {
+      const a = v.reveal * (1 - v.dim)
+      ctx.lineCap = 'round'
+      ctx.lineWidth = Math.min(1.1, 0.7 * scale)
+      ctx.font = `italic 300 ${Math.round(15 * Math.min(1.3, scale))}px 'Cormorant Garamond', Georgia, serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'top'
+      for (const c of v.zodiac) {
+        ctx.strokeStyle = 'rgb(196,190,240)'
+        ctx.globalAlpha = 0.26 * a
+        ctx.beginPath()
+        for (const [i, j] of c.lines) {
+          ctx.moveTo(sx(c.points[i].x), sy(c.points[i].y))
+          ctx.lineTo(sx(c.points[j].x), sy(c.points[j].y))
+        }
+        ctx.stroke()
+        for (const p of c.points) {
+          const x = sx(p.x)
+          const y = sy(p.y)
+          if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue
+          const tw = v.reduce ? 1 : 0.8 + 0.2 * Math.sin(t * 0.9 + p.phase)
+          const r = p.size * Math.min(1.5, scale)
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha = 0.75 * a * tw
+          ctx.drawImage(coolGlow, x - r * 4.5, y - r * 4.5, r * 9, r * 9)
+          ctx.globalCompositeOperation = 'source-over'
+          ctx.globalAlpha = a * tw
+          ctx.fillStyle = `rgb(${p.color})`
+          ctx.beginPath()
+          ctx.arc(x, y, r * 0.7, 0, TAU)
+          ctx.fill()
+        }
+        ctx.globalAlpha = 0.62 * a
+        ctx.fillStyle = 'rgb(214,208,240)'
+        ctx.fillText(`${c.name} · ${c.person}`, sx(c.label.x), sy(c.label.y) + 16 * Math.min(1.3, scale))
+      }
+    }
+
+    if (v.moon) {
+      const x = sx(v.moon.x)
+      const y = sy(v.moon.y)
+      const r = 15 * Math.min(1.6, scale)
+      if (x > -r * 5 && x < W + r * 5 && y > -r * 5 && y < H + r * 5) {
+        drawMoon(ctx, x, y, r, v.moon.sky, v.reveal * (1 - v.dim * 0.85), moonHalo)
+      }
+    }
+    ctx.globalAlpha = 1
 
     // Golden constellation lines.
     ctx.lineCap = 'round'

@@ -28,6 +28,25 @@ Open `stars.json` and add another entry at the end of the list:
 
 File names are case-sensitive once online, so `Photo.JPG` and `photo.jpg` are different files. Photos under about 2 MB load quickly on a phone.
 
+## Our trips (the second sky)
+
+The button **Unsere Erlebnisse** under the title flies to a second sky. Its stars come from `trips.json`, one per trip:
+
+```json
+{
+  "title": "Unser erster Trip",
+  "date": "30. Oktober – 3. November 2026",
+  "text": "",
+  "photos": ["trip1-berge.jpg", "trip1-abendessen.jpg"]
+}
+```
+
+- The star's label is the `date`; the `title` appears when the trip is opened.
+- `photos` is a list of file names in `public/photos/`, separated by commas. Subfolders work too: `"reise-1/01.jpg"`. With more than two photos they appear as a grid; tapping one shows it full screen, where you can swipe to the next.
+- Use JPG or PNG. iPhone photos in HEIC format only show in Safari, so convert them first.
+- `text` is optional. While a trip has neither text nor photos, it says "Die Fotos folgen bald."
+- `#erlebnisse` opens this sky directly, `#reise-2` the second trip.
+
 ## Seeing it on your computer
 
 You need [Node.js](https://nodejs.org) installed once. Then, in this folder:

@@ -1,0 +1,37 @@
+[
+  {
+    "title": "Unser erster Trip",
+    "date": "30. Oktober – 3. November 2026",
+    "text": "",
+    "photos": [
+      "reise-1/01.jpg", "reise-1/02.jpg", "reise-1/03.jpg", "reise-1/04.jpg", "reise-1/05.jpg",
+      "reise-1/06.jpg", "reise-1/07.jpg", "reise-1/08.jpg", "reise-1/09.jpg", "reise-1/10.jpg",
+      "reise-1/11.jpg", "reise-1/12.jpg", "reise-1/13.jpg", "reise-1/14.jpg", "reise-1/15.jpg",
+      "reise-1/16.jpg", "reise-1/17.jpg", "reise-1/18.jpg", "reise-1/19.jpg", "reise-1/20.jpg",
+      "reise-1/21.jpg", "reise-1/22.jpg", "reise-1/23.jpg", "reise-1/24.jpg", "reise-1/25.jpg",
+      "reise-1/26.jpg", "reise-1/27.jpg", "reise-1/28.jpg", "reise-1/29.jpg", "reise-1/30.jpg"
+    ]
+  },
+  {
+    "title": "Unser zweiter Trip",
+    "date": "13. – 17. November 2026",
+    "text": "",
+    "photos": [
+      "reise-2/01.jpg", "reise-2/02.jpg", "reise-2/03.jpg", "reise-2/04.jpg", "reise-2/05.jpg",
+      "reise-2/06.jpg", "reise-2/07.jpg", "reise-2/08.jpg", "reise-2/09.jpg", "reise-2/10.jpg",
+      "reise-2/11.jpg", "reise-2/12.jpg", "reise-2/13.jpg", "reise-2/14.jpg", "reise-2/15.jpg"
+    ]
+  },
+  {
+    "title": "Unser dritter Trip",
+    "date": "27. November – 1. Dezember 2026",
+    "text": "",
+    "photos": [
+      "reise-3/01.jpg", "reise-3/02.jpg", "reise-3/03.jpg", "reise-3/04.jpg", "reise-3/05.jpg",
+      "reise-3/06.jpg", "reise-3/07.jpg", "reise-3/08.jpg", "reise-3/09.jpg", "reise-3/10.jpg",
+      "reise-3/11.jpg", "reise-3/12.jpg", "reise-3/13.jpg", "reise-3/14.jpg", "reise-3/15.jpg",
+      "reise-3/16.jpg", "reise-3/17.jpg", "reise-3/18.jpg", "reise-3/19.jpg", "reise-3/20.jpg",
+      "reise-3/21.jpg", "reise-3/22.jpg"
+    ]
+  }
+]
